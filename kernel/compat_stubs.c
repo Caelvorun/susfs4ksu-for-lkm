@@ -30,20 +30,20 @@
 #include <linux/list.h>
 #include <linux/preempt.h>
 #include <linux/types.h>
+#include <linux/jump_label.h>
 
-void __fortify_panic(const char *name)
+void __fortify_panic(const u8 reason, const size_t avail, const size_t size)
 {
-	panic("fortify: %s", name);
+	panic("fortify: reason=%u avail=%zu size=%zu", reason, avail, size);
 }
 
 void __check_object_size(const void *ptr, unsigned long n, bool to_user)
 {
 }
 
-bool validate_usercopy_range(const void *ptr, unsigned long size)
-{
-	return true;
-}
+/* Not a function: a static key gating check_object_size() call sites. */
+DEFINE_STATIC_KEY_MAYBE_RO(CONFIG_HARDENED_USERCOPY_DEFAULT_ON,
+			   validate_usercopy_range);
 
 bool __list_add_valid_or_report(struct list_head *new,
 				struct list_head *prev,
