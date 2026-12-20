@@ -1,0 +1,42 @@
+name: build-618-compat
+on:
+  workflow_dispatch:
+  push:
+    branches: [compat-618]
+permissions:
+  contents: read
+jobs:
+  module:
+    name: module (android17-6.18 compat)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: "ghcr.io/ylarod/ddk-min:android17-6.18-20260828@sha256:fb8b66200bf402cf65a751060fc1aa29524b9fa8840feef16c7b196a4f3f0e6e"
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show relevant config
+        run: |
+          A="${KDIR:-}/include/generated/autoconf.h"
+          for k in CONFIG_FORTIFY_SOURCE CONFIG_DEBUG_LIST CONFIG_HARDENED_USERCOPY CONFIG_PREEMPT_RCU CONFIG_PREEMPT CONFIG_PROVE_RCU; do
+            grep -hE "^(#define $k |/\* #undef $k \*/)" "$A" 2>/dev/null || echo "$k (absent)"
+          done
+      - name: Build
+        run: |
+          make -k -C "$KDIR" M="$PWD/kernel" ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 modules -j"$(nproc)"
+          ls -la kernel/susfs_guard_lkm.ko
+      - name: Check undefined symbols
+        run: |
+          nm -u kernel/susfs_guard_lkm.ko | awk '{print $NF}' | sort > undef.txt
+          wc -l undef.txt; cat undef.txt
+          for s in __fortify_panic validate_usercopy_range __check_object_size __list_del_entry_valid_or_report __list_add_valid_or_report __rcu_read_lock __rcu_read_unlock; do
+            if grep -qx "$s" undef.txt; then echo "::error::$s still undefined"; exit 1; fi
+          done
+          echo "all 7 compat symbols resolved locally"
+          nm kernel/susfs_guard_lkm.ko | grep -E " T (__fortify_panic|validate_usercopy_range|__check_object_size|__list_del_entry_valid_or_report|__list_add_valid_or_report|__rcu_read_lock|__rcu_read_unlock)$"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: susfs_guard_lkm-android17-6.18-compat
+          path: |
+            kernel/susfs_guard_lkm.ko
+            undef.txt
